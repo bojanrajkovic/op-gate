@@ -3,8 +3,8 @@ module github.com/bojanrajkovic/op-gate
 go 1.27.2
 
 require (
-	github.com/chromedp/cdproto v0.160.12
-	github.com/chromedp/chromedp v0.24.1
+	github.com/chromedp/cdproto v0.160.13
+	github.com/chromedp/chromedp v0.24.2
 	github.com/descope/virtualwebauthn v1.0.5
 	github.com/go-webauthn/webauthn v0.18.2
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.72.0
