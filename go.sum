@@ -2,10 +2,10 @@ github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1x
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/chromedp/cdproto v0.160.13 h1:Rg4JQnS4zDOkRGKeYo7sNx/U5+hkffHvlPzhjYEYXME=
-github.com/chromedp/cdproto v0.160.13/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
-github.com/chromedp/chromedp v0.24.2 h1:0hN2ipWO4aKdog1g9Hc1D1hq1YjPkBmAJnb+NJMiL60=
-github.com/chromedp/chromedp v0.24.2/go.mod h1:o9EBg6rB57R25JMXR6QMIHdik4D2hiMXM0bZae58RIk=
+github.com/chromedp/cdproto v0.161.0 h1:KqjWqSGqkndQ5jZRsHTuIYoTuczP/i6gsWCD1QsQk5g=
+github.com/chromedp/cdproto v0.161.0/go.mod h1:h68JaIuFr9o3yiayxEYhBdvaxgYO3shDrPSYhNlyfu0=
+github.com/chromedp/chromedp v0.24.3 h1:smQ7CE5N8XWZoj7YqRsZ+5fl0NoEImcwOuPi5Y5VkVQ=
+github.com/chromedp/chromedp v0.24.3/go.mod h1:o9EBg6rB57R25JMXR6QMIHdik4D2hiMXM0bZae58RIk=
 github.com/descope/virtualwebauthn v1.0.5 h1:fMXji5UMepJC51Ge6d4v5IAjiJQRKmXE9hlo/B9SczQ=
 github.com/descope/virtualwebauthn v1.0.5/go.mod h1:lLCfN+DpCM3iisM4bCILZlFEWkC1Zo7ZgsxC45CUapI=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
