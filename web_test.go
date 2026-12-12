@@ -73,6 +73,14 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	return rec
 }
 
+func verifyRegistration(h http.Handler, token, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/register/verify", strings.NewReader(body))
+	req.Header.Set(tokenHeader, token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
 func newTestWeb(keys ceremony) *web {
 	return newWeb(newApprovals("https://op-gate.example", nil), keys)
 }
@@ -227,7 +235,7 @@ func TestRegistration(t *testing.T) {
 		t.Fatalf("options: %s", rec.Body)
 	}
 
-	rec = do(t, h, "POST", "/register/verify?token="+opts.Token, "good")
+	rec = verifyRegistration(h, opts.Token, "good")
 	var out struct {
 		Credential string `json:"credential"`
 	}
@@ -240,7 +248,7 @@ func TestRegistration(t *testing.T) {
 		t.Fatalf("credential line %q did not round-trip: %v", out.Credential, err)
 	}
 
-	if rec := do(t, h, "POST", "/register/verify?token="+opts.Token, "good"); rec.Code != http.StatusConflict {
+	if rec := verifyRegistration(h, opts.Token, "good"); rec.Code != http.StatusConflict {
 		t.Fatalf("reused registration token: %d", rec.Code)
 	}
 }
@@ -263,7 +271,7 @@ func TestWebRequestsAreTraced(t *testing.T) {
 	if err := json.Unmarshal(do(t, h, "POST", "/register/options", "").Body.Bytes(), &opts); err != nil || opts.Token == "" {
 		t.Fatalf("options: %v", err)
 	}
-	if rec := do(t, h, "POST", "/register/verify?token="+opts.Token, "forged"); rec.Code != http.StatusBadRequest {
+	if rec := verifyRegistration(h, opts.Token, "forged"); rec.Code != http.StatusBadRequest {
 		t.Fatalf("forged verify: %d", rec.Code)
 	}
 
@@ -275,7 +283,7 @@ func TestWebRequestsAreTraced(t *testing.T) {
 	if verify.Name() != "POST /register/verify" {
 		t.Errorf("span name = %q", verify.Name())
 	}
-	// The registration token is in the query string, which must stay out of spans.
+	// The registration token must stay out of spans.
 	for _, s := range ended {
 		for _, a := range s.Attributes() {
 			if strings.Contains(a.Value.Emit(), opts.Token) {
