@@ -37,7 +37,7 @@ func TestPasskeysEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	attestation := virtualwebauthn.CreateAttestationResponse(rp, virtualwebauthn.NewAuthenticatorWithOptions(authOpts), phone, *attOpts)
-	rec = do(t, h, "POST", "/register/verify?token="+reg.Token, attestation)
+	rec = verifyRegistration(h, reg.Token, attestation)
 	var out struct {
 		Credential string `json:"credential"`
 	}

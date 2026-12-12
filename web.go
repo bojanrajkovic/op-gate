@@ -16,6 +16,10 @@ import (
 	"go.opentelemetry.io/otel/codes"
 )
 
+// tokenHeader is the request header for the registration token. The token goes
+// in a header because spans and proxy access logs record URLs.
+const tokenHeader = "Registration-Token"
+
 // web serves the approval and registration pages. WebAuthn needs HTTPS, so
 // a TLS-terminating proxy sits in front of it.
 type web struct {
@@ -165,7 +169,7 @@ func (w *web) takeRegistration(token string) (*webauthn.SessionData, bool) {
 }
 
 func (w *web) registerVerify(rw http.ResponseWriter, r *http.Request) {
-	session, ok := w.takeRegistration(r.URL.Query().Get("token"))
+	session, ok := w.takeRegistration(r.Header.Get(tokenHeader))
 	if !ok {
 		writeJSON(rw, http.StatusConflict, map[string]string{"error": "This registration expired. Reload the page."})
 		return
@@ -202,8 +206,8 @@ var pages = template.Must(template.New("").Parse(`
 <script>
 const b64u = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0)).buffer;
-const post = async (url, body) => {
-  const r = await fetch(url, {method: 'POST', body: body && JSON.stringify(body)});
+const post = async (url, body, headers) => {
+  const r = await fetch(url, {method: 'POST', headers, body: body && JSON.stringify(body)});
   const j = await r.json();
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -264,13 +268,13 @@ async function register() {
     (opts.excludeCredentials || []).forEach(c => c.id = unb64u(c.id));
     const cred = await navigator.credentials.create({publicKey: opts});
     const res = cred.response;
-    const out = await post('/register/verify?token=' + token, {
+    const out = await post('/register/verify', {
       id: cred.id, rawId: b64u(cred.rawId), type: cred.type,
       response: {
         clientDataJSON: b64u(res.clientDataJSON), attestationObject: b64u(res.attestationObject),
         transports: res.getTransports ? res.getTransports() : [],
       },
-    });
+    }, {'Registration-Token': token});
     const box = document.getElementById('out');
     box.value = out.credential; box.hidden = false; box.select();
     say('Copy this line into 1Password.');
