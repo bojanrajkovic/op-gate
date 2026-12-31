@@ -91,7 +91,7 @@ func TestApprovalPage(t *testing.T) {
 		pendingRequest(t, w, "req1")
 		rec := do(t, w.handler(), "GET", "/approve/req1", "")
 		if rec.Code != 200 || !strings.Contains(rec.Body.String(), "op://Agent/GitHub Token/credential") || !strings.Contains(rec.Body.String(), "Approve") ||
-			!strings.Contains(rec.Body.String(), "junction ("+testClient.short()+") wants to run") {
+			!strings.Contains(rec.Body.String(), "laptop ("+testClient.short()+") wants to run") {
 			t.Fatalf("%d %s", rec.Code, rec.Body)
 		}
 	})
@@ -174,7 +174,7 @@ func TestApprovalPage(t *testing.T) {
 		if !<-result {
 			t.Fatal("request not approved")
 		}
-		if page := do(t, h, "GET", "/approve/req1", ""); !strings.Contains(page.Body.String(), "without asking for up to an hour") {
+		if page := do(t, h, "GET", "/approve/req1", ""); !strings.Contains(page.Body.String(), "or an hour after the approval") {
 			t.Fatalf("page doesn't say the approval is cached: %s", page.Body)
 		}
 		if v, _ := w.approvals.ask(context.Background(), "req2", testClient, []string{"read", "op://Agent/GitHub Token/credential"}); v != verdictCacheHit {
@@ -242,7 +242,7 @@ func TestRegistration(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("verify: %d %s", rec.Code, rec.Body)
 	}
-	// The line pasted into 1Password must load back as the same passkey.
+	// The line saved in the passkeys directory must load back as the same passkey.
 	creds, err := loadPasskeys(writeFiles(t, map[string]string{"iphone": out.Credential}))
 	if err != nil || len(creds) != 1 || string(creds[0].PublicKey) != "\x04\x05\x06" || strings.Contains(out.Credential, "\n") {
 		t.Fatalf("credential line %q did not round-trip: %v", out.Credential, err)

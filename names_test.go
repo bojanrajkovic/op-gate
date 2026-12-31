@@ -126,7 +126,7 @@ func TestNeedsRefresh(t *testing.T) {
 	}
 }
 
-// countingNames returns a nameCache whose list answers with list and counts its calls.
+// countingNames returns a nameCache that fetches snapshots with list, and a count of the calls to list.
 func countingNames(list func() (snapshot, error)) (*nameCache, *int) {
 	calls := new(int)
 	return &nameCache{list: func(context.Context) (snapshot, error) {

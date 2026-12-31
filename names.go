@@ -17,10 +17,12 @@ import (
 	"golang.org/x/sync/singleflight"
 )
 
-// The approval page names the vaults and items a command refers to by ID, from
-// a snapshot of everything the service account can read. A snapshot is reused
-// for namesTTL. An ID it lacks, or a failed refresh, waits namesRetry before
-// another refresh, so a stream of bad IDs or a rate limit can't spend calls.
+// The approval page names the vaults and items that a command refers to by ID.
+// The names come from a snapshot of everything the service account can read.
+// op-gate reuses a snapshot for namesTTL. If an ID isn't in the snapshot, or the
+// last refresh failed, op-gate refreshes sooner. It still waits namesRetry
+// between refreshes, because 1Password limits how many requests a service
+// account can make.
 const (
 	namesTTL   = 10 * time.Minute
 	namesRetry = 30 * time.Second
@@ -31,8 +33,8 @@ const namesFailed = "Couldn't look up names."
 
 var opID = regexp.MustCompile(`^[a-z0-9]{26}$`)
 
-// itemRef is an item ID in a command, with the vault the command names for
-// it, by ID or name; "" if none.
+// itemRef is an item ID from a command. vault is the ID or name of the vault
+// that the command specifies for the item, or "" if it doesn't specify one.
 type itemRef struct{ id, vault string }
 
 // refs are the vault and item IDs in a command's arguments, each listed once.
@@ -76,9 +78,10 @@ func findRefs(args []string) refs {
 			if len(seg) > 1 && opID.MatchString(seg[1]) {
 				r.addItem(itemRef{seg[1], seg[0]})
 			}
-		// shortcut: any ID-shaped argument counts, even a name of that shape or
-		// another flag's value (--account <id>); telling them apart needs op's
-		// flag table and a lookup by name. Such a value reads as not found.
+		// shortcut: findRefs treats every argument shaped like an ID as an ID,
+		// including names of that shape and other flags' values (--account <id>).
+		// The page shows those as not found. Telling them apart needs op's flag
+		// table and a lookup by name.
 		case opID.MatchString(a):
 			bare = append(bare, a)
 		}
@@ -108,7 +111,7 @@ type snapshot struct {
 	items  map[string]itemEntry
 }
 
-// vaultLine is vault id's line on the approval page.
+// vaultLine returns the approval page's line for the vault with this ID.
 func (s snapshot) vaultLine(id string) string {
 	if name, ok := s.vaults[id]; ok {
 		return "vault " + id[:8] + " = " + name
@@ -116,8 +119,8 @@ func (s snapshot) vaultLine(id string) string {
 	return "vault " + id[:8] + " not found"
 }
 
-// itemLine is r's line on the approval page. An item counts as found only in
-// the vault the command names, as op matches it.
+// itemLine returns the approval page's line for r. If the command specifies a
+// vault, itemLine reports an item in any other vault as not found, as op does.
 func (s snapshot) itemLine(r itemRef) string {
 	head := "item " + r.id[:8]
 	it, ok := s.items[r.id]
@@ -130,7 +133,8 @@ func (s snapshot) itemLine(r itemRef) string {
 	return head + " = " + it.title
 }
 
-// vaultLabel names a vault given by ID or name, as briefly as the page can.
+// vaultLabel returns the vault's name if v is a name or a known ID. For an
+// unknown ID, it returns "vault" and the first 8 characters.
 func (s snapshot) vaultLabel(v string) string {
 	if name, ok := s.vaults[v]; ok {
 		return name
@@ -156,9 +160,10 @@ func (s snapshot) missing(rs refs) bool {
 	return false
 }
 
-// describeRefs returns the approval page's lines for rs, and how many of rs's
-// IDs s doesn't know. After a failed lookup, an unknown ID may just be newer
-// than s, so its line gives way to one namesFailed line.
+// describeRefs returns the approval page's lines for rs, and the number of IDs
+// in rs that aren't in s. If the lookup failed, an ID can be missing because it
+// was created after s was fetched. In that case, describeRefs replaces all the
+// "not found" lines for missing IDs with a single namesFailed line.
 func describeRefs(s snapshot, rs refs, lookupFailed bool) (lines []string, unknown int) {
 	for _, id := range rs.vaults {
 		if _, ok := s.vaults[id]; !ok {
@@ -235,9 +240,10 @@ func (c *nameCache) describe(ctx context.Context, requestID string, args []strin
 }
 
 // snapshotFor returns the snapshot to describe rs with, whether this call
-// waited on a refresh, and the last attempt's error, which can be newer than
-// the snapshot: a failed refresh keeps the last good one. Concurrent callers
-// share one refresh, which outlives a caller that gives up.
+// waited for a refresh, and an error. The error is from the last refresh, or
+// from ctx if ctx ended first. After a failed refresh, the snapshot is still
+// the last good one. Concurrent callers share one refresh, which continues even
+// if a caller's ctx ends.
 func (c *nameCache) snapshotFor(ctx context.Context, requestID string, rs refs) (snapshot, bool, error) {
 	c.mu.Lock()
 	s, err, at := c.snap, c.err, c.at

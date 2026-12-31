@@ -1,226 +1,204 @@
 # op-gate
 
 > [!WARNING]
-> **This is a vibecoded personal project.** I built it with an AI coding agent for my own setup. Nobody has audited it, and I don't promise to maintain it.
->
-> The threat model is loose. op-gate assumes its ports sit on a private network, and that nothing on the calling machine can read its service account token or edit its passkeys directory. It guards against an agent quietly reading secrets, not against a determined attacker. Read the [security model](#security-model) before you run it, and don't point it at secrets you can't afford to leak.
+> **This is a vibecoded personal project.** I built it with an AI coding agent for my own setup. Nobody has audited it, and I don't promise to maintain it. Read the [security model](#security-model) before you run it, and don't point it at secrets you can't afford to leak.
 
-op-gate runs 1Password CLI (`op`) commands for remote agents, and each one needs an approval with a passkey on your phone first. It fills the gap left by [op-forward](https://github.com/ekovshilovsky/op-forward), which forwards `op` to a Mac and waits on Touch ID. That works only while someone is at the Mac.
+op-gate runs 1Password CLI (`op`) commands for remote agents, after you approve each one with a passkey on your phone. [op-forward](https://github.com/ekovshilovsky/op-forward) does the same job with Touch ID on a Mac, but only while someone is at the Mac.
 
-op-gate speaks op-forward's wire protocol, so the stock op-forward `op` shim reaches it by pointing `OP_FORWARD_ADDR` at it:
+op-gate speaks op-forward's protocol, so agents keep using op-forward's shim, a replacement `op` command that sends each call to a server. Point it at op-gate with one variable:
 
 ```sh
 OP_FORWARD_ADDR=tcp://op-gate.example.com:18340 op read "op://Agents/GitHub Token/credential"
 ```
 
-Your phone gets a Pushover notification: "An op command is waiting for your approval." Its link opens the approval page in Safari, which shows the client that asked and `op read "op://Agents/GitHub Token/credential"`. **Approve** asks for your passkey. Then the command's output comes back to the caller as if `op` had run locally.
-
-## How it works
+You get a Pushover notification that links to an approval page. The page shows which client asked and the exact command. When you approve it, op-gate runs `op` and returns the output to the caller.
 
 ```mermaid
 sequenceDiagram
-    participant C as op shim (op-forward proxy)
+    participant C as op shim
     participant G as op-gate
     participant PO as Pushover
-    participant P as Phone (Safari)
-    C->>G: POST /op/execute {"args": [...]} (TCP :18340)
-    G->>G: allowlist check
-    G->>PO: "approval needed" + link (ttl 240s)
-    G->>G: look up names for any vault or item IDs (cached)
+    participant P as Phone
+    C->>G: POST /op/execute (port 18340)
+    G->>G: check that the command is allowed
+    G->>PO: generic message and link
     PO->>P: notification
-    P->>G: GET /approve/<id> (shows the command)
-    P->>G: passkey assertion, signed after user verification
-    G->>G: verify against the registered passkeys, then run op
-    G-->>C: {"stdout", "stderr", "exit_code"}
+    P->>G: open the approval page (port 8080)
+    P->>G: approve with a passkey
+    G->>G: verify the passkey, then run op
+    G-->>C: output and exit code
 ```
 
-op-gate listens on two ports, one job each:
+The notification leaves out the command, because Pushover's servers would otherwise see your item names. It arrives at normal priority, so Quiet Hours silence it.
 
-| Port | Serves | Expose it through |
-|---|---|---|
-| 18340 | `POST /op/execute` (op-forward's protocol) and `/health` | Plain TCP. The op-forward client speaks plain HTTP, so it can't go through an HTTPS proxy. |
-| 8080 | The approval and registration pages | A TLS-terminating reverse proxy, because passkeys need HTTPS |
+## Setup
 
-Neither port authenticates callers. Every command still needs a passkey approval, but keep both ports on a private network: a LAN, a VPN, or a tailnet.
+You need a 1Password service account with read-only access, a Pushover application, and an HTTPS reverse proxy.
 
-### Why the notification is generic
+### 1. Run the server
 
-The Pushover message never includes the command, because Pushover's servers would see item names. The approval page shows it instead. The message uses priority 0, so Quiet Hours silence it, and a request at night just times out. Its `ttl` deletes it from the phone when the 4-minute approval window ends.
-
-## Approving and denying
-
-- **Approve** requires a registered passkey with user verification (Face ID, Touch ID, or the device passcode). A passkey assertion without user verification is rejected.
-- **Deny** needs no passkey, since denying can't release anything.
-- Each request has a random ID and one challenge at a time. A challenge can be answered once, right or wrong.
-- A request is decided once. After it's approved, denied, or expired, its page only shows that outcome. The page never shows `op`'s output.
-
-## Names on the approval page
-
-Agents often refer to vaults and items by ID, such as `op read "op://a1b2.../c3d4.../credential"`. The approval page lists a name for each ID under the command, so you know what you're approving:
-
-```
-vault a1b2c3d4 = Agents
-item  c3d4e5f6 = GitHub Token
-```
-
-The command above the list is still exactly what `op` runs. A line can also say:
-
-- `item c3d4e5f6 not found`: no vault op-gate's service account can read has that ID. The command will fail.
-- `item c3d4e5f6 not found in Private`: the item exists, but not in the vault the command names. The command will fail.
-- `Couldn't look up names.`: the lookup itself failed, and the last good list doesn't have every ID. It says nothing about the command.
-
-op-gate finds IDs in `op://` references, in `--vault`, and in the arguments of `item get`, `document get`, and `vault get`. Any value of 26 lowercase letters and digits counts as an ID, so a name of that shape reads as `not found`, even though `op` finds it. Other names are left alone, since the command already shows them.
-
-The names come from `op vault list` and `op item list`, which return titles but no field values. op-gate never runs `op item get` for a lookup, because that returns field values, and op-gate would read secrets you haven't approved.
-
-op-gate caches every vault and item name it can read, because service accounts have rate limits:
-
-- It starts a lookup as soon as a request arrives, so the names are usually ready when you open the page. The page waits up to 5 seconds for them.
-- The cache lives 10 minutes, so a renamed item can show its old name until then.
-- An ID that's missing from the cache refreshes it early, at most once every 30 seconds. A failed lookup also waits 30 seconds before the next try, and the page keeps using the last good list meanwhile.
-- Commands without IDs, and cached approvals, look nothing up.
-
-Names appear only on the approval page, and only while the request is pending. They never reach Pushover, logs, or spans.
-
-## Cached approvals
-
-Agents often run the same command several times in a few minutes. **Approve and cache for 1 hour** approves the request with the same passkey check as **Approve**, and also lets that exact command from the same client run again without asking you.
-
-A cached approval:
-
-- matches only the same client (see [Client tokens](#client-tokens)) and the exact argument list. `op read "op://Agents/X/credential"` doesn't cover `op read "op://Agents/X/credential" --no-newline`.
-- lapses after 5 minutes without use, and never lasts more than an hour after your tap, however often it's used.
-- stores the approval, not the output. `op` runs again for each request, so a rotated secret comes back new.
-- sends no notification and opens no page when it's used.
-- lives in memory. Restarting op-gate clears every cached approval, and there's no other way to revoke one early.
-
-Plain **Approve** caches nothing, and denials are never cached.
-
-```mermaid
-stateDiagram-v2
-    [*] --> pending
-    pending --> approved: Approve
-    pending --> approvedAndCached: Approve and cache
-    pending --> denied: Deny
-    pending --> expired: timeout or client gone
-    pending --> failed: notification failed
-    approvedAndCached --> cache: stores the exact arguments
-    cache --> cache: same command, used within 5 min and 1 h of the tap
-```
-
-## Registering a passkey
-
-op-gate reads passkeys from a directory, one file per passkey, and never writes to it:
-
-1. Open `https://<approval host>/register` on the device and tap **Create passkey**.
-2. The page shows one line of JSON: the passkey's public key and ID. It holds nothing secret.
-3. Save that line as a new file in the passkeys directory, named for the device (lowercase letters, digits, `-` or `.`, no spaces).
-4. Restart op-gate. It loads passkeys at startup.
-
-On Kubernetes, the passkeys directory is usually a mounted Secret with one key per device. If a secrets operator syncs that Secret from a password manager, adding a field registers a device. For example, the 1Password operator can restart the pod for you when its item changes.
-
-Anyone who can reach the page can register, and that's harmless: a passkey does nothing until its line is in the passkeys directory. To remove a device, delete its file.
-
-Synced passkeys, like those in iCloud Keychain, cover every device on that account with one registration. Registering again from the same account fails, because registration excludes passkeys that are already registered.
-
-## What it allows
-
-The first argument must be one of these subcommands. Flags before the subcommand are rejected.
-
-| Command | Allowed |
-|---|---|
-| `read` | yes |
-| `whoami` | yes |
-| `item get`, `item list` | yes |
-| `vault get`, `vault list` | yes |
-| `document get` | yes |
-| anything else (`run`, `inject`, `signin`, writes, ...) | no |
-
-`run` and `inject` matter most. `op run -- env` would print op-gate's environment, service account token included. op-gate also runs `op` with only `PATH`, `HOME`, and `OP_SERVICE_ACCOUNT_TOKEN` in its environment.
-
-Give op-gate a read-only service account, so writes fail at 1Password regardless. The allowlist keeps them from reaching your phone at all.
-
-## Responses
-
-Every response is HTTP 200 with op-forward's JSON body, because the client treats any other status as "proxy unavailable."
-
-| Situation | Exit code | stderr |
-|---|---|---|
-| Approved | `op`'s own | `op`'s own |
-| No valid client token | 1 | `op-gate: this client has no token`, followed by setup steps |
-| Not allowed | 1 | `op-gate: "<cmd>" is not allowed` |
-| Denied | 1 | `op-gate: denied` |
-| No approval within 4 minutes | 1 | `op-gate: no approval within 4m0s` |
-| Notification failed | 1 | `op-gate: sending notification: pushover: ...`, with Pushover's error |
-| `op` exits 127 | 1 | `op-gate: op exited 127`, then `op`'s stderr |
-
-op-gate never returns 127. The op-forward shim reads 127 as "proxy unavailable" and silently runs the local `op` instead.
-
-### Timing
-
-op-gate waits up to 4 minutes for an approval, then gives `op` 30 seconds. Clients must set `OP_FORWARD_FETCH_TIMEOUT_MS=300000`. The client's default of 60 seconds gives up before most approvals arrive.
-
-If the client disconnects, the request expires, and its page says so.
-
-## Configuration
+The image is `ghcr.io/bojanrajkovic/op-gate`, for amd64 only. Configure it with environment variables:
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `OP_SERVICE_ACCOUNT_TOKEN` | yes | 1Password service account token. Make it read-only. |
-| `APPROVAL_URL` | yes | Origin of the approval page, such as `https://op-gate.example.com`. Passkeys are bound to its host, so changing it invalidates them. |
-| `PASSKEYS_DIR` | yes | Directory with one registered passkey per file. Empty files are skipped. An invalid file stops op-gate at startup, naming the file. |
-| `PUSHOVER_TOKEN_REF` | yes | `op://` reference to the Pushover application token. op-gate reads it at startup with the service account. |
-| `PUSHOVER_USER_REF` | yes | `op://` reference to the approver's Pushover user key |
-| `LISTEN_ADDR` | no | op-forward listener. Defaults to `:18340`. |
-| `APPROVAL_LISTEN_ADDR` | no | Approval page listener. Defaults to `:8080`. |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Enables trace and metric export over OTLP/HTTP, along with the other standard `OTEL_*` variables. |
+| `OP_SERVICE_ACCOUNT_TOKEN` | yes | 1Password service account token |
+| `APPROVAL_URL` | yes | Origin of the approval page, such as `https://op-gate.example.com`, with no path. Passkeys are bound to its host, so changing the host invalidates them. |
+| `PASSKEYS_DIR` | yes | Directory of registered passkeys. It can start out empty. |
+| `PUSHOVER_TOKEN_REF` | yes | `op://` reference to the Pushover application token. The service account must be able to read it. |
+| `PUSHOVER_USER_REF` | yes | `op://` reference to your Pushover user key |
+| `LISTEN_ADDR` | no | Address for `op` requests. Defaults to `:18340`. |
+| `APPROVAL_LISTEN_ADDR` | no | Address for the approval page. Defaults to `:8080`. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Turns on traces and metrics, sent over OTLP/HTTP. The other standard `OTEL_*` variables work too. |
 
-### Client tokens
+Keep both ports on a private network, such as a LAN, a VPN, or a tailnet:
 
-op-gate identifies each client by its token. The op-forward client sends the first line of `access.token` in its token directory as a bearer token. op-gate expects it in the form `<name>:<secret>`:
+| Port | Serves | How to expose it |
+|---|---|---|
+| 18340 | `op` requests, and `/health` | Plain TCP. The op-forward client can't use HTTPS. |
+| 8080 | Approval and registration pages | Behind the HTTPS proxy, because browsers allow passkeys only over HTTPS |
 
-- `name` is 1 to 32 characters of `a-z`, `0-9`, `.`, and `-`. Use the machine's short hostname. The approval page shows it, but nothing verifies it.
-- `secret` is at least 32 characters. Generate it randomly.
+Run one replica. Pending requests and cached approvals live in memory, so a restart clears both.
 
-op-gate identifies the client by the SHA-256 of the whole token. The approval page, logs, and spans show its first 8 hex characters next to the name, so two clients claiming the same name still look different. A request without a valid token is rejected with setup steps on stderr.
+### 2. Register a passkey
+
+1. Open `https://<approval host>/register` on your phone and tap **Create passkey**.
+2. Save the line it shows as a new file in the passkeys directory, one file per passkey. The line holds a public key and an ID, nothing secret.
+3. Restart op-gate, which reads the directory only at startup. If a file is invalid, op-gate exits with an error that includes the file name.
+
+A synced passkey, such as one in iCloud Keychain, covers every device on that account. To remove a passkey, delete its file and restart op-gate.
+
+On Kubernetes, you can mount a Secret as the passkeys directory, with one key per passkey.
+
+### 3. Set up each client
+
+Install op-forward's shim on the machine that runs the agent, then create a client token:
 
 ```sh
-dir=~/.cache/op-gate
-mkdir -p "$dir" && chmod 700 "$dir"
+export OP_FORWARD_TOKEN_DIR=~/.cache/op-gate
+mkdir -p "$OP_FORWARD_TOKEN_DIR" && chmod 700 "$OP_FORWARD_TOKEN_DIR"
 name=$(hostname -s | tr 'A-Z' 'a-z' | tr -c 'a-z0-9.\n-' '-' | cut -c1-32)
-printf '%s:%s\n2099-01-01T00:00:00Z\n' "$name" "$(openssl rand -hex 32)" > "$dir/access.token"
-cp "$dir/access.token" "$dir/refresh.token"
-chmod 600 "$dir"/*.token
-export OP_FORWARD_TOKEN_DIR="$dir"
+printf '%s:%s\n2099-01-01T00:00:00Z\n' "$name" "$(openssl rand -hex 32)" > "$OP_FORWARD_TOKEN_DIR/access.token"
+chmod 600 "$OP_FORWARD_TOKEN_DIR/access.token"
 ```
 
-The client refuses to send a request without both files. The far-future expiry keeps it from calling `/token/refresh`, which op-gate doesn't implement.
+The first line of the file is the token, `<name>:<secret>`. The name can have up to 32 characters from `a-z`, `0-9`, `.`, and `-`, and the secret needs at least 32 characters. The second line is an expiry date. Keep it far in the future, because op-gate can't refresh tokens.
 
-Everything that shares a token directory is one client, so every agent on a machine shares its cached approvals. Keep a machine's token once it's set: a new token is a new client, with none of the old one's cached approvals.
+Set these variables wherever the agent runs `op`:
 
-### Agent skill
+| Variable | Value |
+|---|---|
+| `OP_FORWARD_ADDR` | `tcp://<op-gate host>:18340` |
+| `OP_FORWARD_TOKEN_DIR` | The directory that holds `access.token` |
+| `OP_FORWARD_FETCH_TIMEOUT_MS` | `300000`. The default is 60 seconds, which is too short for most approvals. |
 
-[`skill/SKILL.md`](skill/SKILL.md) teaches a Claude Code agent to use op-gate: the allowed commands, what **Approve and cache** means, what to do after a denial, and how to set up a client token. Install it on each machine by copying it to `~/.claude/skills/op-gate/SKILL.md`.
+When the shim can't reach op-gate or gives up waiting, it runs the machine's own `op` instead, if there is one.
 
-## Operations
+To teach a Claude Code agent how to use op-gate, copy [`skill/SKILL.md`](skill/SKILL.md) to `~/.claude/skills/op-gate/SKILL.md`.
 
-- **Run one replica.** Pending requests live in memory, so a second instance would hold requests the first doesn't know about. A restart fails any request that's waiting.
-- **Logs** are JSON on stdout: one line per request with its ID, client (`client_id`, the short ID, and `client_name`), subcommand, outcome, exit code, and `duration_ms`, the duration in whole milliseconds. A request without a valid token has outcome `no_client` and no client fields. A request approved with **Approve and cache** has outcome `approved_and_cached`. A request answered from a cached approval has outcome `cache_hit`, and a `cached approval used` line before it names the request that created the approval in `approved_by`. A failed name lookup logs `looking up names` once, with op's error. They never include arguments, output, or looked-up names, since those carry item names. Every line has `"service":"op-gate"`, and lines logged inside a span carry its `trace_id` and `span_id`, so a log pipeline can link them to traces. That covers every line a request logs, on either listener.
-- **Traces:** spans for each request, each approval or registration page request, the Pushover call, the passkey check, each name lookup, and each `op` run, with the request ID, client, and outcome as attributes. A cache hit's request span also carries `op_gate.approved_by`. A name lookup's span (`op_gate.names`) records how many IDs it looked up, how many it didn't find, and whether it refreshed the cache, without naming anything. A page request's span has its path and route but not its query string.
-- **Metrics** are sent every 60 seconds to the same OTLP endpoint as traces. They never include arguments, output, or looked-up names.
-  - `op_gate.requests` counts requests, and `op_gate.request.duration` times them in seconds as an exponential histogram. Duration covers the whole request, including the approval wait and the `op` run. Both carry `outcome`, `subcommand`, `op_failed`, and `client_id`, the short ID. `op_failed` is true only when `op` ran and exited non-zero. A request without a valid token has no `client_id`. A request with an unreadable body gets a 400 and isn't counted, and has no log line either.
-  - `op_gate.approvals.pending` is how many requests are waiting on the owner. It's a sample, so approvals decided between exports don't appear.
-  - `op_gate.cache.entries` is how many cached approvals would still allow a command.
-  - Go runtime metrics, such as `go.memory.used` and `go.goroutine.count`.
-- **`op` upgrades:** the base image is pinned by digest. Renovate opens upgrade PRs, which aren't automerged, because a renamed subcommand would change what the allowlist allows.
+## Approving requests
+
+You have 4 minutes to choose:
+
+- **Approve with passkey** runs the command once. Your device must verify you with Face ID, Touch ID, or its passcode.
+- **Approve and cache for 1 hour** needs the same passkey check, and also lets the client repeat that command without asking you.
+- **Deny** needs no passkey, because denying can't release anything.
+
+### Cached approvals
+
+A cached approval covers one client and one exact list of arguments. Adding a flag makes it a different command.
+
+It ends after 5 minutes without use, or an hour after you approved it, whichever comes first. To end one early, restart op-gate, which clears them all.
+
+op-gate caches the approval, not the output. `op` runs again each time, so the client always gets the current secret.
+
+### Names for IDs
+
+Agents often refer to vaults and items by ID. The approval page lists the name of each one under the command:
+
+```
+vault a1b2c3d4 = Agents
+item c3d4e5f6 = GitHub Token
+```
+
+| Line | Meaning |
+|---|---|
+| `item c3d4e5f6 not found` | The service account can't see an item with that ID. |
+| `item c3d4e5f6 not found in Agents` | The item exists, but in a different vault from the one in the command. |
+| `Couldn't look up names.` | The lookup failed or took more than 5 seconds. The command might still work. |
+
+Names can be up to 10 minutes old. A vault or item whose name is 26 lowercase letters and digits looks like an ID, so it shows as `not found` even when the command would work.
+
+To find names, op-gate runs `op vault list` and `op item list`, which don't return secrets.
+
+## Allowed commands
+
+op-gate accepts these commands and rejects everything else without notifying you:
+
+- `op read`
+- `op item get`, `op item list`
+- `op vault get`, `op vault list`
+- `op document get`
+- `op whoami`
+
+The subcommand must come first: `op item get X --format json`, not `op --format json item get X`.
+
+`op run` and `op inject` stay off the list because they can expose op-gate's own service account token. For example, `op run -- env` would print it.
+
+## Errors
+
+When op-gate rejects a request or can't finish it, the caller gets exit code 1 and one of these messages on stderr. Otherwise, the caller gets `op`'s own output and exit code.
+
+| Message | Cause |
+|---|---|
+| `op-gate: this client has no token` | The client's token is missing or malformed. Setup steps follow the message. |
+| `op-gate: "<command>" is not allowed` | The command isn't on the list above. |
+| `op-gate: denied` | You tapped **Deny**. |
+| `op-gate: no approval within 4m0s` | Nobody answered in time. |
+| `op-gate: sending notification: ...` | Pushover rejected the notification or couldn't be reached. |
+| `op-gate: op did not finish in time` | `op` ran for more than 30 seconds. |
+| `op-gate: op exited 127` | `op` exited with code 127. op-gate changes it to 1, because the shim reads 127 as "run the local `op` instead". |
+
+## Monitoring
+
+op-gate writes JSON logs to stdout, with one `request` line per request. Its `outcome` field is one of:
+
+| Outcome | Meaning |
+|---|---|
+| `approved` | You approved the command once. |
+| `approved_and_cached` | You approved the command and cached the approval. |
+| `cache_hit` | A cached approval covered the command. |
+| `denied` | You denied it. |
+| `timeout` | Nobody answered in time. |
+| `disconnected` | The client gave up first. |
+| `rejected` | The command isn't allowed. |
+| `no_client` | The client's token is missing or malformed. |
+| `error` | The notification couldn't be sent. |
+
+After a cache hit, the `cached approval used` log line and the request's span include the ID of the request that you approved. The log field is `approved_by`, and the span attribute is `op_gate.approved_by`.
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, op-gate also sends traces, Go runtime metrics, and these metrics:
+
+| Metric | Meaning |
+|---|---|
+| `op_gate.requests` | Number of requests, by outcome, subcommand, client, and whether `op` failed |
+| `op_gate.request.duration` | Seconds per request, including the wait for approval, with the same attributes |
+| `op_gate.approvals.pending` | Requests waiting for an answer at the time of export |
+| `op_gate.cache.entries` | Cached approvals that still work |
+
+Request logs, traces, and metrics leave out the command's arguments and output, because those name your items and contain secrets.
 
 ## Security model
 
-op-gate protects against an agent reading secrets through ordinary `op` calls that you didn't approve. Approving needs a passkey and user verification on your device, so nothing on the calling machine can fake it.
+op-gate stops an agent from quietly reading secrets through `op`. It isn't built to stop a determined attacker.
 
-It does not protect against an agent with other ways to reach the secrets. One example is cluster credentials that can read op-gate's service account token or change its passkeys directory. The approval is only as strong as the weakest credential the calling machine already holds.
+**What it prevents.** A program on the calling machine can't fake an approval. Each approval needs a registered passkey, and your device must verify you before it uses the passkey.
 
-A cached approval works only for the client whose request you approved. Anything that can read that client's token file can act as the client, including other processes running as the same user on that machine. The token travels as a bearer token over plain HTTP, so keep port 18340 on a private network. A client's name is whatever its token claims; compare the 8-character ID on the approval page when it matters. Restart op-gate to clear every cached approval.
+**What it can't prevent.** An agent that can reach the secrets another way doesn't need op-gate. For example, an agent with admin access to your Kubernetes cluster can read op-gate's service account token, or add its own passkey to the passkeys directory.
+
+- **Client tokens identify a client, but they don't authorize it.** Anything that can read a client's `access.token` can use that client's cached approvals. That includes every agent on the machine that shares the file.
+- **Client names aren't verified.** Two clients can claim the same name. The 8 characters after the name on the approval page come from a hash of the token, so they tell the clients apart.
+- **Requests, tokens, and secrets cross port 18340 unencrypted.** Keep it on a private network.
+- **Anyone who can open the registration page can create a passkey.** It does nothing until you add it to the passkeys directory.
 
 ## Development
 
@@ -228,7 +206,7 @@ A cached approval works only for the client whose request you approved. Anything
 go test -race ./...
 ```
 
-`TestPageScripts` drives the pages in headless Chromium with a virtual authenticator, and is skipped when Chromium isn't installed. `TestPasskeysEndToEnd` runs the real WebAuthn checks with a virtual authenticator from [`descope/virtualwebauthn`](https://github.com/descope/virtualwebauthn).
+`TestPageScripts` runs the pages in headless Chromium, and is skipped when Chromium isn't installed.
 
 ## License
 

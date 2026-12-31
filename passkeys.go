@@ -14,7 +14,8 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 )
 
-// ceremony is the WebAuthn work the approval and registration pages need.
+// ceremony is the set of WebAuthn operations that the approval and registration
+// pages use.
 // passkeys implements it with go-webauthn; tests substitute a fake, because
 // real assertions need a real authenticator.
 type ceremony interface {
@@ -26,8 +27,9 @@ type ceremony interface {
 
 var errNoPasskeys = errors.New("no passkeys registered")
 
-// owner is the single WebAuthn user: op-gate's approver. The handle is
-// fixed, because a passkey's assertion carries it and must match on login.
+// owner is the single WebAuthn user: op-gate's approver. The user
+// handle is a constant, because a passkey stores the handle it was registered
+// with, and login fails if the two differ.
 type owner struct{ creds []webauthn.Credential }
 
 func (owner) WebAuthnID() []byte                           { return []byte("op-gate-owner") }
@@ -41,9 +43,9 @@ type passkeys struct {
 }
 
 // newPasskeys configures WebAuthn for the approval page at origin, such as
-// https://op-gate.example.com. Passkeys are bound to its
-// host. Browsers allow WebAuthn only on https origins and on
-// http://localhost, which the browser tests use.
+// https://op-gate.example.com. Passkeys are bound to its host. Browsers allow
+// WebAuthn only on https origins and on http://localhost, which the browser
+// tests use.
 func newPasskeys(origin string, creds []webauthn.Credential) (*passkeys, error) {
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || u.Path != "" || !(u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "localhost") {
@@ -85,9 +87,10 @@ func (p *passkeys) finishRegistration(s webauthn.SessionData, r *http.Request) (
 }
 
 // loadPasskeys reads one credential per file in dir, typically a Kubernetes
-// Secret with one key per passkey. Empty files are skipped. An invalid file
-// is an error naming it, so a bad paste stops op-gate at startup instead of
-// silently locking the approver out.
+// Secret with one key per passkey. Empty files are skipped. If a file is
+// invalid, loadPasskeys returns an error that includes the file's name. A bad
+// paste then stops op-gate at startup instead of silently locking the approver
+// out.
 func loadPasskeys(dir string) ([]webauthn.Credential, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

@@ -41,7 +41,7 @@ func TestLoadPasskeys(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid credential names the field", func(t *testing.T) {
+	t.Run("the error for an invalid credential includes the file name", func(t *testing.T) {
 		dir := writeFiles(t, map[string]string{"ipad": "not json"})
 		if _, err := loadPasskeys(dir); err == nil || !strings.Contains(err.Error(), "ipad") {
 			t.Fatalf("err = %v, want one naming ipad", err)

@@ -33,10 +33,9 @@ func (s state) String() string {
 	return [...]string{"pending", "approved", "approved and cached", "denied", "expired", "failed"}[s]
 }
 
-// settle returns the state a request in state from moves to when something
-// tries to move it to to, and whether it moved. Only a pending request moves,
-// so a request is decided exactly once: a tap can't revive an expired request,
-// and a deadline can't undo an approval.
+// settle returns a request's state after an attempt to change it from `from` to
+// `to`, and whether the state changed. Only a pending request changes, so a tap
+// can't revive an expired request, and a deadline can't undo an approval.
 func settle(from, to state) (state, bool) {
 	if from != pending {
 		return from, false
@@ -72,8 +71,8 @@ func verdictOf(st state) verdict {
 	}
 }
 
-// A cached approval lapses once it goes cacheIdle without use, and never
-// outlives cacheMax, however often it's used.
+// A cached approval expires after cacheIdle without use, or cacheMax after the
+// owner approved it, whichever comes first.
 const (
 	cacheIdle = 5 * time.Minute
 	cacheMax  = time.Hour
@@ -115,8 +114,9 @@ type approvals struct {
 
 	mu   sync.Mutex
 	reqs map[string]*approval
-	// shortcut: entries are only removed when looked up, so commands that never
-	// come back stay in memory; fine for one owner's taps, add a sweep if that changes.
+	// shortcut: entries are removed only when looked up, so an approval for a
+	// command that never runs again stays in memory. One owner creates
+	// too few approvals for this to matter. Add a periodic sweep if that changes.
 	cache map[string]cachedApproval // by cacheKey
 }
 
@@ -131,7 +131,7 @@ func newID() string {
 	return hex.EncodeToString(b)
 }
 
-// ask answers from a cached approval of args if there is one. Otherwise it
+// ask returns verdictCacheHit if a cached approval covers args. Otherwise it
 // opens request id, sends the owner a link to its page, and waits for a
 // decision or for ctx to end.
 func (a *approvals) ask(ctx context.Context, id string, c client, args []string) (verdict, error) {
@@ -157,8 +157,9 @@ func (a *approvals) ask(ctx context.Context, id string, c client, args []string)
 	case st := <-r.decided:
 		return verdictOf(st), nil
 	case <-ctx.Done():
-		// A tap may have landed just before the deadline; the request's final
-		// state decides, not which channel select happened to pick.
+		// The owner may have approved just before the deadline. When both
+		// channels are ready, select picks one at random, so check the request's
+		// final state.
 		if st, _ := a.decide(id, expired); st != expired {
 			return verdictOf(st), nil
 		}
@@ -166,7 +167,8 @@ func (a *approvals) ask(ctx context.Context, id string, c client, args []string)
 	}
 }
 
-// decide moves request id toward state to and returns the state it ends up in.
+// decide tries to change request id's state to `to`, and returns the resulting
+// state. See settle.
 func (a *approvals) decide(id string, to state) (state, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -239,7 +241,7 @@ func (a *approvals) setSession(id string, s *webauthn.SessionData) error {
 }
 
 // takeSession returns and clears request id's challenge, so each challenge
-// can be answered once, right or wrong.
+// allows only one attempt, even if it fails.
 func (a *approvals) takeSession(id string) (*webauthn.SessionData, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
