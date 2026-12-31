@@ -101,7 +101,7 @@ func TestPageScripts(t *testing.T) {
 
 	err = chromedp.Do(ctx,
 		chromedp.Navigate(origin+"/approve/req1"),
-		chromedp.Click(chromedp.CSS("button")), // Approve with Face ID
+		chromedp.Click(chromedp.CSS("button")), // Approve with passkey
 	)
 	if err != nil {
 		t.Fatalf("approving in the browser: %v", err)
