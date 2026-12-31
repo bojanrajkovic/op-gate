@@ -21,10 +21,10 @@ type pushover struct {
 	client      *http.Client
 }
 
-// notify sends a generic message with link. The command stays off the
-// message, because Pushover's servers would otherwise see item names; the
-// approval page shows it. Priority 0 lets Quiet Hours silence it, and the
-// ttl deletes it when the approval window closes.
+// notify sends a generic message with link. The message leaves out the command,
+// because Pushover's servers would otherwise see item names. It has priority 0,
+// so Quiet Hours silence it. The ttl matches approvalTimeout, so Pushover
+// deletes the message when the approval window closes.
 func (p pushover) notify(ctx context.Context, link string) error {
 	ctx, span := tracer.Start(ctx, "pushover.send")
 	defer span.End()

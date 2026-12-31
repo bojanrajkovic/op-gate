@@ -25,8 +25,9 @@ import (
 var tracer = otel.Tracer("github.com/bojanrajkovic/op-gate")
 
 // The op-forward client gives up after OP_FORWARD_FETCH_TIMEOUT_MS plus 5s
-// (305s with the recommended 300000) and then falls back to the local op. Both
-// budgets together must stay inside that, or a late approval is wasted.
+// (305s with the recommended 300000), and the shim then runs the local op. The
+// sum of these timeouts must be less than 305s, so that the client is still
+// waiting when op finishes.
 const (
 	approvalTimeout = 4 * time.Minute
 	opTimeout       = 30 * time.Second
@@ -70,8 +71,9 @@ func subcommand(args []string) string {
 	return args[0] + " " + args[1]
 }
 
-// client is who sent a request: the name its token claims, and a hash of the
-// token that tells clients apart. The name isn't verified; the hash is the identity.
+// client identifies the sender of a request. The name comes from the token and
+// isn't verified. The ID is a hash of the whole token, so it differs between two
+// clients that use the same name.
 type client struct {
 	name string // usually the client's hostname
 	id   string // hex SHA-256 of the whole token
@@ -88,8 +90,7 @@ var errNoClient = errors.New(`this client has no token. If access.token is missi
   dir="${OP_FORWARD_TOKEN_DIR:-$HOME/.cache/op-forward}"
   name=$(hostname -s | tr 'A-Z' 'a-z' | tr -c 'a-z0-9.\n-' '-' | cut -c1-32)
   printf '%s:%s\n2099-01-01T00:00:00Z\n' "$name" "$(openssl rand -hex 32)" > "$dir/access.token"
-  cp "$dir/access.token" "$dir/refresh.token"
-  chmod 600 "$dir/access.token" "$dir/refresh.token"
+  chmod 600 "$dir/access.token"
 Otherwise don't replace it; ask the owner`)
 
 // parseClient reads the client from the op-forward shim's Authorization
@@ -115,7 +116,7 @@ type result struct {
 	Stderr   string `json:"stderr"`
 	ExitCode int    `json:"exit_code"`
 
-	opFailed bool // op ran and exited non-zero; a request refused before op ran also has a non-zero ExitCode
+	opFailed bool // true if op ran and then failed or timed out; false if op-gate rejected the request or the owner denied it
 }
 
 func fail(format string, a ...any) result {
@@ -132,8 +133,8 @@ type server struct {
 	metrics         *requestMetrics
 }
 
-// handle returns the result to send back and a one-word outcome for the
-// audit log. It never returns exit code 127: the op-forward shim reads 127 as
+// handle returns the result to send back, and the request's outcome for logs,
+// spans, and metrics. It never returns exit code 127: the op-forward shim reads 127 as
 // "proxy unavailable" and silently runs the local op instead.
 func (s *server) handle(ctx context.Context, id string, c client, args []string) (result, string) {
 	if err := checkArgs(args); err != nil {
@@ -165,6 +166,9 @@ func (s *server) handle(ctx context.Context, id string, c client, args []string)
 	return res, v.String()
 }
 
+// execute returns HTTP 200 even when it rejects a command, because the
+// op-forward shim runs the local op after any other status. If it can't decode
+// the body, execute returns 400 and doesn't log or count the request.
 func (s *server) execute(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	var req opRequest

@@ -9,10 +9,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// newLogger returns op-gate's JSON logger. Every line carries "service", and
-// a line logged with a span's context carries its trace_id and span_id, so a
-// log backend can link the line to its trace. Levels are lowercase ("info"),
-// matching what most JSON loggers write, since pipelines often index them.
+// newLogger returns op-gate's JSON logger. Every line includes "service". A line
+// logged with a span's context also includes the span's trace_id and span_id, so
+// a log backend can link the line to its trace. Levels are lowercase ("info")
+// because most JSON loggers write them that way and log pipelines often index
+// them.
 func newLogger(w io.Writer) *slog.Logger {
 	lower := func(_ []string, a slog.Attr) slog.Attr {
 		if a.Key == slog.LevelKey {

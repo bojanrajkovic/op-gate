@@ -55,7 +55,7 @@ func writeJSON(rw http.ResponseWriter, code int, v any) {
 
 func (w *web) approvePage(rw http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	var names []string // only while pending: they're there to help decide
+	var names []string // set only while the request is pending, to help the owner decide
 	if _, args, st, ok := w.approvals.view(id); ok && st == pending {
 		ctx, cancel := context.WithTimeout(r.Context(), namesWait)
 		defer cancel()
@@ -106,7 +106,7 @@ func (w *web) approveVerify(rw http.ResponseWriter, r *http.Request) {
 
 	session, ok := w.approvals.takeSession(id)
 	if !ok {
-		writeJSON(rw, http.StatusConflict, map[string]string{"error": "This request has no open passkey check. Reload the page."})
+		writeJSON(rw, http.StatusConflict, map[string]string{"error": "This passkey check is no longer valid. Reload the page."})
 		return
 	}
 	if err := w.keys.finishLogin(*session, r.WithContext(ctx)); err != nil {
@@ -223,7 +223,7 @@ const say = t => { document.getElementById('msg').textContent = t; };
 {{with .Names}}<ul class="names">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 <button onclick="approve()">Approve with passkey</button>
 <button class="cache" onclick="approve(true)">Approve and cache for 1 hour</button>
-<p class="hint">op-gate runs this exact command again without asking, until it goes unused for 5 minutes or an hour passes.</p>
+<p class="hint">op-gate runs this exact command again without asking. The cached approval ends after 5 minutes without use, or an hour after you approve.</p>
 <button class="deny" onclick="deny()">Deny</button>
 <p id="msg"></p>
 <script>
@@ -250,12 +250,12 @@ async function deny() {
   catch (e) { say(e.message); }
 }
 </script>
-{{else}}<p>This request is <strong>{{.State}}</strong>.{{if .Cached}} op-gate will run this exact command again without asking for up to an hour.{{end}}</p>{{end}}
+{{else}}<p>Request status: <strong>{{.State}}</strong>.{{if .Cached}} op-gate will run this exact command again without asking. The cached approval ends after 5 minutes without use, or an hour after the approval.{{end}}</p>{{end}}
 {{end}}
 
 {{define "register"}}{{template "head"}}<h1>Register a passkey</h1>
-<p>This creates a passkey for op-gate on this device. Add the line it shows to op-gate's passkeys directory
-as a new file named for this device (lowercase, no spaces). op-gate accepts the passkey after its next start.</p>
+<p>This creates a passkey for op-gate on this device. Save the line it shows as a new file in op-gate's
+passkeys directory. Name the file after this device, in lowercase with no spaces. Then restart op-gate.</p>
 <button onclick="register()">Create passkey</button>
 <p id="msg"></p><textarea id="out" readonly hidden></textarea>
 <script>
@@ -277,7 +277,7 @@ async function register() {
     }, {'Registration-Token': token});
     const box = document.getElementById('out');
     box.value = out.credential; box.hidden = false; box.select();
-    say('Copy this line into 1Password.');
+    say("Save this line in op-gate's passkeys directory.");
   } catch (e) { say(e.message); }
 }
 </script>

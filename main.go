@@ -59,9 +59,9 @@ func readSecret(ctx context.Context, ref string) (string, error) {
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// setupTelemetry exports spans and Go runtime metrics over OTLP/HTTP when
-// OTEL_EXPORTER_OTLP_ENDPOINT is set, and leaves OpenTelemetry's no-op providers
-// in place otherwise. The func it returns shuts down both providers.
+// setupTelemetry sends traces and metrics over OTLP/HTTP when
+// OTEL_EXPORTER_OTLP_ENDPOINT is set. Otherwise it leaves OpenTelemetry's no-op
+// providers in place. The func it returns shuts down both providers.
 func setupTelemetry(ctx context.Context) (func(context.Context) error, error) {
 	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" {
 		return func(context.Context) error { return nil }, nil
@@ -89,8 +89,9 @@ func setupTelemetry(ctx context.Context) (func(context.Context) error, error) {
 	return func(ctx context.Context) error { return errors.Join(tp.Shutdown(ctx), mp.Shutdown(ctx)) }, nil
 }
 
-// newMeterProvider stores request durations as an exponential histogram, which
-// covers quick cache hits and long approval waits without chosen buckets.
+// newMeterProvider returns a MeterProvider that records request durations in an
+// exponential histogram. The histogram handles both quick cache hits and long
+// approval waits without hand-picked buckets.
 func newMeterProvider(reader sdkmetric.Reader, res *resource.Resource) *sdkmetric.MeterProvider {
 	duration := sdkmetric.NewView(
 		sdkmetric.Instrument{Name: "op_gate.request.duration"},
@@ -153,8 +154,8 @@ func run() error {
 	}
 	s := &server{ask: a.ask, run: runOp, approvalTimeout: approvalTimeout, opTimeout: opTimeout, metrics: metrics}
 
-	// Two listeners, one job each: op-forward's protocol, and the approval
-	// pages, which must be served over HTTPS by a TLS-terminating proxy.
+	// The ports are separate because op-forward's client can't use HTTPS, and
+	// passkeys need it. A TLS-terminating proxy serves the approval pages.
 	opMux := http.NewServeMux()
 	opMux.HandleFunc("POST /op/execute", s.execute)
 	opMux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

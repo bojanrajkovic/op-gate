@@ -11,7 +11,7 @@ import (
 
 // TestPasskeysEndToEnd runs registration and approval through the real
 // handlers and go-webauthn, with a virtual authenticator standing in for the
-// phone. It checks the round trip through the 1Password paste too.
+// phone. It also checks that the line the page shows loads back as a passkey.
 func TestPasskeysEndToEnd(t *testing.T) {
 	const origin = "https://op-gate.example.com"
 	rp := virtualwebauthn.RelyingParty{Name: "op-gate", ID: "op-gate.example.com", Origin: origin}
@@ -45,7 +45,7 @@ func TestPasskeysEndToEnd(t *testing.T) {
 		t.Fatalf("register verify: %d %s", rec.Code, rec.Body)
 	}
 
-	// "Paste" the line into the 1Password item and restart with it.
+	// Save the line in the passkeys directory and restart with it.
 	creds, err := loadPasskeys(writeFiles(t, map[string]string{"iphone": out.Credential}))
 	if err != nil {
 		t.Fatal(err)

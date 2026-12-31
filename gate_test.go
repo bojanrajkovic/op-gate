@@ -54,15 +54,15 @@ func mustClient(token string) client {
 }
 
 var (
-	testClient  = mustClient("junction:" + strings.Repeat("s", 32))
+	testClient  = mustClient("laptop:" + strings.Repeat("s", 32))
 	otherClient = mustClient("devbox:" + strings.Repeat("s", 32))
 )
 
 func TestParseClient(t *testing.T) {
 	secret := strings.Repeat("s", 32)
 	valid := []string{
-		"Bearer junction:" + secret,
-		"Bearer junction:abc:" + secret, // the secret may contain colons
+		"Bearer laptop:" + secret,
+		"Bearer laptop:abc:" + secret, // the secret may contain colons
 		"Bearer a.b-c9:" + secret,
 		"Bearer " + strings.Repeat("n", 32) + ":" + secret,
 	}
@@ -74,14 +74,14 @@ func TestParseClient(t *testing.T) {
 	invalid := []string{
 		"",
 		"Bearer placeholder",
-		"Bearer junction" + secret,
+		"Bearer laptop" + secret,
 		"Bearer :" + secret,
-		"Bearer Junction:" + secret,
-		"Bearer jun ction:" + secret,
+		"Bearer Laptop:" + secret,
+		"Bearer lap top:" + secret,
 		"Bearer " + strings.Repeat("n", 33) + ":" + secret,
-		"Bearer junction:" + secret[1:],
-		"junction:" + secret,
-		"bearer junction:" + secret,
+		"Bearer laptop:" + secret[1:],
+		"laptop:" + secret,
+		"bearer laptop:" + secret,
 	}
 	for _, h := range invalid {
 		if _, err := parseClient(h); err == nil {
@@ -89,17 +89,17 @@ func TestParseClient(t *testing.T) {
 		}
 	}
 
-	c := mustClient("junction:" + secret)
-	if c.name != "junction" || len(c.id) != 64 || c.short() != c.id[:8] {
+	c := mustClient("laptop:" + secret)
+	if c.name != "laptop" || len(c.id) != 64 || c.short() != c.id[:8] {
 		t.Errorf("client = %+v", c)
 	}
-	if c.id == mustClient("junction:"+strings.Repeat("t", 32)).id {
+	if c.id == mustClient("laptop:"+strings.Repeat("t", 32)).id {
 		t.Error("two tokens with the same name share an ID")
 	}
 }
 
-// fakeServer returns a server whose approver answers with decide and whose
-// runner records whether op ran.
+// fakeServer returns a server that calls decide instead of asking the owner,
+// and a flag that is true once op runs.
 func fakeServer(decide func(ctx context.Context) (verdict, error), res result) (*server, *bool) {
 	ran := new(bool)
 	return &server{
@@ -198,7 +198,7 @@ func TestExecuteEndpoint(t *testing.T) {
 
 	s, _ := fakeServer(func(context.Context) (verdict, error) { return verdictApproved, nil }, result{Stdout: "ok"})
 	req := httptest.NewRequest(http.MethodPost, "/op/execute", strings.NewReader(`{"args":["whoami"],"timeout_ms":300000}`))
-	req.Header.Set("Authorization", "Bearer junction:"+strings.Repeat("s", 32))
+	req.Header.Set("Authorization", "Bearer laptop:"+strings.Repeat("s", 32))
 	rec := httptest.NewRecorder()
 	s.execute(rec, req)
 	if rec.Code != http.StatusOK {
@@ -213,7 +213,7 @@ func TestExecuteEndpoint(t *testing.T) {
 	if err := json.Unmarshal(logs.Bytes(), &line); err != nil {
 		t.Fatalf("log %q: %v", logs.String(), err)
 	}
-	if _, ok := line["duration_ms"].(float64); !ok || line["msg"] != "request" || line["client_name"] != "junction" {
+	if _, ok := line["duration_ms"].(float64); !ok || line["msg"] != "request" || line["client_name"] != "laptop" {
 		t.Errorf("request line = %v, want a numeric duration_ms", line)
 	}
 	if _, ok := line["duration"]; ok {

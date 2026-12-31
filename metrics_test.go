@@ -15,7 +15,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 )
 
-// newTestMeter returns the production MeterProvider setup with a reader the test collects by hand.
+// newTestMeter returns a MeterProvider configured as in production, and a
+// reader that the test uses to collect metrics on demand.
 func newTestMeter() (*sdkmetric.MeterProvider, *sdkmetric.ManualReader) {
 	reader := sdkmetric.NewManualReader()
 	return newMeterProvider(reader, resource.Empty()), reader
@@ -38,7 +39,7 @@ func collect(t *testing.T, reader *sdkmetric.ManualReader, name string) (metricd
 }
 
 func TestRequestMetrics(t *testing.T) {
-	const token = "junction:ssssssssssssssssssssssssssssssss"
+	const token = "laptop:ssssssssssssssssssssssssssssssss"
 	approve := func(context.Context) (verdict, error) { return verdictApproved, nil }
 	deny := func(context.Context) (verdict, error) { return verdictDenied, nil }
 
@@ -150,7 +151,7 @@ func TestRequestMetricsCountADisconnectedClient(t *testing.T) {
 	s.metrics = m
 
 	req := httptest.NewRequest(http.MethodPost, "/op/execute", strings.NewReader(`{"args":["whoami"]}`)).WithContext(ctx)
-	req.Header.Set("Authorization", "Bearer junction:"+strings.Repeat("s", 32))
+	req.Header.Set("Authorization", "Bearer laptop:"+strings.Repeat("s", 32))
 	s.execute(httptest.NewRecorder(), req)
 
 	data, ok := collect(t, reader, "op_gate.requests")

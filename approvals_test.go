@@ -101,7 +101,7 @@ func TestAsk(t *testing.T) {
 		}
 	})
 
-	t.Run("a tap that wins the race with the deadline counts", func(t *testing.T) {
+	t.Run("an approval just before the deadline is honored", func(t *testing.T) {
 		a, links := newTestApprovals(nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
@@ -115,7 +115,7 @@ func TestAsk(t *testing.T) {
 		}
 	})
 
-	t.Run("a cached approval that wins the race with the deadline counts", func(t *testing.T) {
+	t.Run("an approve-and-cache just before the deadline is honored", func(t *testing.T) {
 		a, links := newTestApprovals(nil)
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
@@ -209,7 +209,8 @@ func TestCache(t *testing.T) {
 		if !notifies(a, links, "req2", testClient, append(args, "--no-newline")) {
 			t.Fatal("different arguments used the cached approval")
 		}
-		// NUL joins the key, so regrouping the same words is a different command.
+		// cacheKey joins arguments with NUL, so the same words split into
+		// different arguments produce a different key.
 		if !notifies(a, links, "req3", testClient, []string{"read", "op://Agent/x/credential --no-newline"}) {
 			t.Fatal("regrouped arguments used the cached approval")
 		}
@@ -287,7 +288,7 @@ func TestCache(t *testing.T) {
 }
 
 func TestAskWarmsNames(t *testing.T) {
-	// An unknown item makes every lookup want a refresh once 30s pass.
+	// With an unknown item, any lookup more than 30s after the last refresh starts another one.
 	args := []string{"read", "op://" + agentsID + "/" + unknown + "/credential"}
 	synctest.Test(t, func(t *testing.T) {
 		a, links := newTestApprovals(nil)
