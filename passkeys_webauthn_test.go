@@ -75,7 +75,7 @@ func TestPasskeysEndToEnd(t *testing.T) {
 		return rec.Code, <-result
 	}
 
-	t.Run("verified passkey approves", func(t *testing.T) {
+	t.Run("a passkey with user verification is accepted", func(t *testing.T) {
 		if code, ok := approveWith(t, authOpts); code != http.StatusOK || !ok {
 			t.Fatalf("code %d approved %v", code, ok)
 		}

@@ -60,7 +60,8 @@ func (p *passkeys) beginLogin() (*protocol.CredentialAssertion, *webauthn.Sessio
 	if len(p.owner.creds) == 0 {
 		return nil, nil, errNoPasskeys
 	}
-	// Required, not preferred: approving must verify the user every time.
+	// Use VerificationRequired, not VerificationPreferred, so the authenticator
+	// verifies the user on every approval.
 	return p.wa.BeginLogin(p.owner, webauthn.WithUserVerification(protocol.VerificationRequired))
 }
 
