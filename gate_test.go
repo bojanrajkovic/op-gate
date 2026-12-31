@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -157,6 +158,17 @@ func TestHandle(t *testing.T) {
 		s, ran := fakeServer(waitForCtx, result{})
 		res, outcome := s.handle(context.Background(), "req1", testClient, okArgs)
 		if *ran || outcome != "timeout" || res.ExitCode != 1 {
+			t.Fatalf("got %+v %q ran=%v", res, outcome, *ran)
+		}
+	})
+
+	t.Run("Pushover request times out", func(t *testing.T) {
+		s, ran := fakeServer(func(context.Context) (verdict, error) {
+			return verdictDenied, fmt.Errorf("sending notification: %w", context.DeadlineExceeded)
+		}, result{})
+		s.approvalTimeout = time.Minute
+		res, outcome := s.handle(context.Background(), "req1", testClient, okArgs)
+		if *ran || outcome != "error" || res.ExitCode != 1 || !strings.Contains(res.Stderr, "sending notification") {
 			t.Fatalf("got %+v %q ran=%v", res, outcome, *ran)
 		}
 	})

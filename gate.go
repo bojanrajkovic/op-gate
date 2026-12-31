@@ -146,7 +146,10 @@ func (s *server) handle(ctx context.Context, id string, c client, args []string)
 	switch {
 	case ctx.Err() != nil:
 		return fail("client disconnected"), "disconnected"
-	case errors.Is(err, context.DeadlineExceeded):
+	// A Pushover request that times out returns an error that matches
+	// context.DeadlineExceeded, so only actx.Err() shows that the approval
+	// window has ended.
+	case err != nil && actx.Err() != nil:
 		return fail("no approval within %s", s.approvalTimeout), "timeout"
 	case err != nil:
 		return fail("%v", err), "error"
