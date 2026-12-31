@@ -221,7 +221,7 @@ const say = t => { document.getElementById('msg').textContent = t; };
 <p>{{.Client}} wants to run:</p><code>{{.Command}}</code>
 {{if .Pending}}
 {{with .Names}}<ul class="names">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
-<button onclick="approve()">Approve with Face ID</button>
+<button onclick="approve()">Approve with passkey</button>
 <button class="cache" onclick="approve(true)">Approve and cache for 1 hour</button>
 <p class="hint">op-gate runs this exact command again without asking, until it goes unused for 5 minutes or an hour passes.</p>
 <button class="deny" onclick="deny()">Deny</button>

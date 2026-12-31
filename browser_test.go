@@ -63,7 +63,8 @@ func TestPageScripts(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
-	// A phone-like authenticator: resident keys and Face ID that succeeds.
+	// Add a virtual authenticator that acts like a phone: it stores resident
+	// keys, and user verification succeeds.
 	if err := chromedp.Do(ctx, chromedp.Navigate(origin+"/register")); err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +102,7 @@ func TestPageScripts(t *testing.T) {
 
 	err = chromedp.Do(ctx,
 		chromedp.Navigate(origin+"/approve/req1"),
-		chromedp.Click(chromedp.CSS("button")), // Approve with Face ID
+		chromedp.Click(chromedp.CSS("button")), // Approve with passkey
 	)
 	if err != nil {
 		t.Fatalf("approving in the browser: %v", err)

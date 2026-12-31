@@ -4,7 +4,7 @@
 // It speaks op-forward's wire protocol (POST /op/execute), so an unmodified
 // op-forward shim reaches it by setting OP_FORWARD_ADDR. Each request sends
 // a Pushover notification linking to an approval page, where Approve needs a
-// passkey with Face ID. See README.md.
+// passkey. See README.md.
 package main
 
 import (
