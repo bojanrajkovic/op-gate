@@ -75,16 +75,16 @@ func TestPasskeysEndToEnd(t *testing.T) {
 		return rec.Code, <-result
 	}
 
-	t.Run("Face ID approves", func(t *testing.T) {
+	t.Run("verified passkey approves", func(t *testing.T) {
 		if code, ok := approveWith(t, authOpts); code != http.StatusOK || !ok {
 			t.Fatalf("code %d approved %v", code, ok)
 		}
 	})
 
 	t.Run("a passkey without user verification is rejected", func(t *testing.T) {
-		noFaceID := authOpts
-		noFaceID.UserNotVerified = true
-		if code, _ := approveWith(t, noFaceID); code != http.StatusForbidden {
+		unverified := authOpts
+		unverified.UserNotVerified = true
+		if code, _ := approveWith(t, unverified); code != http.StatusForbidden {
 			t.Fatalf("code = %d, want 403", code)
 		}
 	})

@@ -60,7 +60,7 @@ func (p *passkeys) beginLogin() (*protocol.CredentialAssertion, *webauthn.Sessio
 	if len(p.owner.creds) == 0 {
 		return nil, nil, errNoPasskeys
 	}
-	// Required, not preferred: approving must take Face ID every time.
+	// Required, not preferred: approving must verify the user every time.
 	return p.wa.BeginLogin(p.owner, webauthn.WithUserVerification(protocol.VerificationRequired))
 }
 

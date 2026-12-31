@@ -63,7 +63,7 @@ func TestPageScripts(t *testing.T) {
 	ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 
-	// A phone-like authenticator: resident keys and Face ID that succeeds.
+	// A phone-like authenticator: resident keys and user verification that succeeds.
 	if err := chromedp.Do(ctx, chromedp.Navigate(origin+"/register")); err != nil {
 		t.Fatal(err)
 	}

@@ -13,7 +13,7 @@ op-gate speaks op-forward's wire protocol, so the stock op-forward `op` shim rea
 OP_FORWARD_ADDR=tcp://op-gate.example.com:18340 op read "op://Agents/GitHub Token/credential"
 ```
 
-Your phone gets a Pushover notification: "An op command is waiting for your approval." Its link opens the approval page in Safari, which shows the client that asked and `op read "op://Agents/GitHub Token/credential"`. **Approve** asks for Face ID. Then the command's output comes back to the caller as if `op` had run locally.
+Your phone gets a Pushover notification: "An op command is waiting for your approval." Its link opens the approval page in Safari, which shows the client that asked and `op read "op://Agents/GitHub Token/credential"`. **Approve** asks for your passkey. Then the command's output comes back to the caller as if `op` had run locally.
 
 ## How it works
 
@@ -29,7 +29,7 @@ sequenceDiagram
     G->>G: look up names for any vault or item IDs (cached)
     PO->>P: notification
     P->>G: GET /approve/<id> (shows the command)
-    P->>G: passkey assertion, signed after Face ID
+    P->>G: passkey assertion, signed after user verification
     G->>G: verify against the registered passkeys, then run op
     G-->>C: {"stdout", "stderr", "exit_code"}
 ```
